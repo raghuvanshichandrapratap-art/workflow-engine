@@ -136,15 +136,29 @@ func (p *Pool) handleMessage(ctx context.Context, msg goredis.XMessage) {
 	jobID, _ := msg.Values["job_id"].(string)
 	if jobID == "" {
 		slog.Error("stream message missing job_id", "message_id", msg.ID)
-		p.client.XAck(ctx, p.stream, consumerGroup, msg.ID)
+		if err := p.ackAndDelete(ctx, msg.ID); err != nil {
+			slog.Error("failed to ack message", "message_id", msg.ID, "error", err.Error())
+		}
 		return
 	}
 
 	p.process(ctx, jobID)
 
-	if err := p.client.XAck(ctx, p.stream, consumerGroup, msg.ID).Err(); err != nil {
+	if err := p.ackAndDelete(ctx, msg.ID); err != nil {
 		slog.Error("failed to ack message", "job_id", jobID, "message_id", msg.ID, "error", err.Error())
 	}
+}
+
+// ackAndDelete removes a finished entry from the stream so XLEN stays equal
+// to the backlog. MULTI keeps the two together: an entry acked but not
+// deleted would hold a capacity slot forever, since it's never reclaimed.
+func (p *Pool) ackAndDelete(ctx context.Context, msgID string) error {
+	_, err := p.client.TxPipelined(ctx, func(pipe goredis.Pipeliner) error {
+		pipe.XAck(ctx, p.stream, consumerGroup, msgID)
+		pipe.XDel(ctx, p.stream, msgID)
+		return nil
+	})
+	return err
 }
 
 func (p *Pool) process(ctx context.Context, jobID string) {
@@ -175,7 +189,9 @@ func (p *Pool) process(ctx context.Context, jobID string) {
 	p.registry.MarkCompleted(ctx, job.ID, result)
 }
 
-// Submit enqueues a job without blocking; returns false if the stream is at capacity.
+// Submit enqueues a job without blocking; returns false if the backlog
+// (waiting + in-flight jobs) is at capacity. XLEN equals that backlog
+// because finished entries are deleted in ackAndDelete.
 func (p *Pool) Submit(ctx context.Context, job *Job) (bool, error) {
 	length, err := p.client.XLen(ctx, p.stream).Result()
 	if err != nil {

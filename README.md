@@ -332,7 +332,7 @@ Redis Stream "jobs:stream" + consumer group "workers"
 WORKER_COUNT worker goroutines, each XREADGROUP-ing one message at a time
      ↓
 process: mark running → call the same WorkflowService.ExecuteWorkflow the
-         synchronous endpoint uses → mark completed or failed → XACK
+         synchronous endpoint uses → mark completed or failed → XACK + XDEL
 ```
 
 A few things worth calling out if you're reading this to learn the pattern, not just use it:
@@ -340,7 +340,7 @@ A few things worth calling out if you're reading this to learn the pattern, not 
 - **The worker package never touches the DB or AI directly.** It depends only on a small `Executor` interface (`ExecuteWorkflow(workflowID, input) (*ExecutionResult, error)`), which `*services.WorkflowService` already satisfies. Since that method already writes to `execution_logs`, a job run through the pool produces history identical to a synchronous call — nothing extra to wire up.
 - **A message only counts as done once `XACK`'d.** If a worker crashes mid-job, its message stays in the consumer group's pending list instead of vanishing. The next `Start()` (i.e. the next time the app starts) does one `XAUTOCLAIM` pass to reclaim anything left pending from a previous crashed run, before any new messages are read. This is the actual reliability property an in-memory channel can't give you — a channel's buffer is just gone on crash, with no record it ever existed.
 - **Job state lives in Redis, not an in-memory map.** `Registry`'s methods (`Create`/`MarkRunning`/`MarkCompleted`/`MarkFailed`/`Get`) are the same as before, but now backed by `SET`/`GET` with a `JOB_TTL_SECONDS` expiry — so job history survives a restart instead of being silently wiped, and doesn't accumulate forever either.
-- **The queue is bounded, and submission never blocks.** `Submit` checks `XLEN` against `JOB_QUEUE_CAPACITY` before adding — at capacity, it returns `false` immediately rather than making the HTTP request wait for space. (This check-then-add isn't atomic — a real system closing that last gap would use a Lua script via `EVAL`.)
+- **The queue is bounded, and submission never blocks.** `Submit` checks `XLEN` against `JOB_QUEUE_CAPACITY` before adding — at capacity, it returns `false` immediately rather than making the HTTP request wait for space. This only works because a finished entry is deleted, not just acknowledged: `XACK` alone leaves the entry in the stream, so `XLEN` would count every job ever submitted and the queue would report "full" forever after `JOB_QUEUE_CAPACITY` jobs. Instead, `XACK` and `XDEL` run together in one `MULTI`, so `XLEN` is always the live backlog (waiting + in-flight) — and an entry can never end up acknowledged but undeleted, holding a slot forever. The job's state and result aren't lost by deleting it; they live in the `job:<id>` key and `execution_logs`, not the stream. (The check-then-add itself isn't atomic — a real system closing that last gap would use a Lua script via `EVAL`.)
 - **One job panicking doesn't take down a worker permanently.** `process` recovers from a panic and marks that one job failed — the worker goroutine keeps running afterward and picks up the next message.
 - **Shutdown is sequenced, not immediate.** On SIGINT/SIGTERM, `main.go` stops the HTTP server first (so no new jobs can be submitted), *then* cancels the workers' context and waits for in-flight jobs to finish — rather than dropping work on the floor.
 

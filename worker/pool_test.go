@@ -156,6 +156,38 @@ func TestPool_QueueFullRejectsSubmit(t *testing.T) {
 	assert.False(t, submitted2)
 }
 
+func TestPool_CapacityFreesAfterJobsComplete(t *testing.T) {
+	ctx := context.Background()
+	registry := newTestRegistry(t)
+	executor := &fakeExecutor{fn: func(workflowID string, input map[string]interface{}) (*models.ExecutionResult, error) {
+		return &models.ExecutionResult{Status: "approved"}, nil
+	}}
+	pool := NewPool(registry.client, testStream, 1, executor, registry)
+	pool.Start(1)
+	defer pool.Shutdown()
+
+	job1, err := registry.Create(ctx, "6", nil)
+	require.NoError(t, err)
+	submitted, err := pool.Submit(ctx, job1)
+	require.NoError(t, err)
+	require.True(t, submitted)
+	waitForTerminal(t, ctx, registry, job1.ID)
+
+	// MarkCompleted runs before the ack, so the entry can outlive "completed" briefly.
+	require.Eventually(t, func() bool {
+		return registry.client.XLen(ctx, testStream).Val() == 0
+	}, 2*time.Second, 5*time.Millisecond, "a finished job's stream entry must be removed")
+
+	job2, err := registry.Create(ctx, "6", nil)
+	require.NoError(t, err)
+	submitted, err = pool.Submit(ctx, job2)
+	require.NoError(t, err)
+	require.True(t, submitted, "capacity must free up once a job finishes")
+
+	final2 := waitForTerminal(t, ctx, registry, job2.ID)
+	assert.Equal(t, JobCompleted, final2.Status)
+}
+
 func TestDispatcher_Enqueue_MarksFailedWhenQueueFull(t *testing.T) {
 	ctx := context.Background()
 	registry := newTestRegistry(t)
