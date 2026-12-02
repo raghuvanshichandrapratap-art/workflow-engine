@@ -2,9 +2,12 @@ package eval
 
 // SampleInput is one (input, expected outcome) pair a test case is graded against.
 type SampleInput struct {
-	Input           map[string]interface{} `json:"input"`
-	ExpectedStatus  string                 `json:"expected_status"`
-	ExpectedActions []string               `json:"expected_actions"`
+	Input          map[string]interface{} `json:"input"`
+	ExpectedStatus string                 `json:"expected_status"`
+	// ExpectedActions lists side-effect actions only (send_email,
+	// assign_role, webhook). approve/reject are ignored if present:
+	// ExpectedStatus already grades the decision.
+	ExpectedActions []string `json:"expected_actions"`
 }
 
 // TestCase is one entry in eval/dataset.json.

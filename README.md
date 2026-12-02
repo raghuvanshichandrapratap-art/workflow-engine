@@ -133,11 +133,13 @@ go run ./eval/cmd --dataset eval/dataset_adversarial.json     # harder edge case
 go run ./eval/cmd --dataset eval/dataset.json,eval/dataset_adversarial.json  # both combined
 ```
 
-Each test case gives a description plus one or more sample inputs with an expected outcome (status + which actions should fire). The generated DSL is graded **behaviorally** — executed against each sample input and compared to the expected outcome — rather than compared field-by-field against a fixed DSL, since multiple differently-shaped DSLs can be equally correct.
+Each test case gives a description plus one or more sample inputs with an expected outcome (status + which side-effect actions should fire). The generated DSL is graded **behaviorally** — executed against each sample input and compared to the expected outcome — rather than compared field-by-field against a fixed DSL, since multiple differently-shaped DSLs can be equally correct.
+
+For the same reason, `approve` and `reject` steps are left out of the action comparison: they only set the status, which is graded on its own, and a DSL can reach the same status with or without them (the engine approves by default, and a condition's `on_fail` can reject without a separate step). Only side effects — `send_email`, `assign_role`, `webhook` — are compared.
 
 The report covers:
 - **Valid DSL rate** — did the final DSL (after an optional retry) pass validation
-- **Semantic correctness** — did executing it produce the expected status and actions
+- **Semantic correctness** — did executing it produce the expected status and side-effect actions
 - **Initial generation pass rate** and **retry success rate** — how often the first attempt was valid, and how often the self-correction retry fixed a bad one
 - **Executed-without-error rate** — of validated DSLs, how many ran cleanly through the execution engine (a separate signal from correctness — catches gaps where validation passes but execution still breaks)
 - **Average latency** per stage (LLM call, validation, retry) — with time spent waiting out a Groq rate limit (429) tracked and reported separately, so it never silently inflates the call-latency numbers
