@@ -65,6 +65,25 @@ func TestGetWorkflow_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
+func TestMissingWorkflow_Returns404(t *testing.T) {
+	truncateTables(t)
+
+	cases := []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPost, "/workflow/99999/execute", map[string]any{"age": 25}},
+		{http.MethodPost, "/workflow/99999/generate-dsl", nil}, // not-found returns before the (nil) AI is called
+		{http.MethodPut, "/workflow/99999", map[string]string{"name": "n", "description": "d"}},
+		{http.MethodDelete, "/workflow/99999", nil},
+	}
+	for _, tc := range cases {
+		resp, body := doRequest(t, tc.method, tc.path, tc.body)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode, "%s %s", tc.method, tc.path)
+		assert.Contains(t, string(body), "workflow not found", "%s %s", tc.method, tc.path)
+	}
+}
+
 func TestUpdateWorkflow(t *testing.T) {
 	truncateTables(t)
 

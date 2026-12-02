@@ -46,12 +46,12 @@ func (s *WorkflowService) UpdateWorkflow(id string, name string, description str
 		return nil, err
 	}
 
-	workflow.Name = name
-	workflow.Description = description
-
-	if err := s.repo.Update(workflow); err != nil {
+	if err := s.repo.UpdateDetails(workflow.ID, name, description); err != nil {
 		return nil, err
 	}
+
+	workflow.Name = name
+	workflow.Description = description
 
 	return workflow, nil
 }
@@ -83,12 +83,11 @@ func (s *WorkflowService) saveDSL(workflow *models.Workflow, dsl *models.DSL) (*
 		return nil, fmt.Errorf("failed to serialize DSL: %w", err)
 	}
 
-	workflow.DSL = json.RawMessage(dslBytes)
-
-	if err := s.repo.Update(workflow); err != nil {
+	if err := s.repo.UpdateDSL(workflow.ID, dslBytes); err != nil {
 		return nil, err
 	}
 
+	workflow.DSL = json.RawMessage(dslBytes)
 	return workflow, nil
 }
 
@@ -136,8 +135,9 @@ func (s *WorkflowService) ExecuteWorkflow(id string, input map[string]interface{
 		return nil, err
 	}
 
-	workflow.Status = result.Status
-	if err := s.repo.Update(workflow); err != nil {
+	// Status only: saving the whole row would write back the DSL read above,
+	// overwriting one generated while this execution was running.
+	if err := s.repo.UpdateStatus(workflow.ID, result.Status); err != nil {
 		return nil, err
 	}
 

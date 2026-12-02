@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"time"
+	"workflow-engine/models"
 	"workflow-engine/redis"
 	"workflow-engine/services"
 	"workflow-engine/worker"
@@ -20,6 +22,15 @@ type WorkflowHandler struct {
 
 func NewWorkflowHandler(service *services.WorkflowService, dispatcher *worker.Dispatcher, idempotency *redis.Idempotency) *WorkflowHandler {
 	return &WorkflowHandler{service: service, dispatcher: dispatcher, idempotency: idempotency}
+}
+
+// errorStatus maps a service error to an HTTP status: 404 for a missing
+// workflow, 500 for everything else.
+func errorStatus(err error) int {
+	if errors.Is(err, models.ErrWorkflowNotFound) {
+		return 404
+	}
+	return 500
 }
 
 type CreateWorkflowRequest struct {
@@ -52,7 +63,7 @@ func (h *WorkflowHandler) GetWorkflow(c *gin.Context) {
 	workflow, err := h.service.GetWorkflow(workflowID)
 
 	if err != nil {
-		c.JSON(404, gin.H{"error": err.Error()})
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -72,7 +83,7 @@ func (h *WorkflowHandler) UpdateWorkflow(c *gin.Context) {
 	workflow, err := h.service.UpdateWorkflow(workflowID, req.Name, req.Description)
 
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -84,7 +95,7 @@ func (h *WorkflowHandler) GenerateDSL(c *gin.Context) {
 
 	workflow, err := h.service.GenerateDSL(workflowID)
 	if err != nil {
-		c.JSON(500, gin.H{"error": err.Error()})
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -139,7 +150,7 @@ func (h *WorkflowHandler) ExecuteWorkflow(c *gin.Context) {
 			// Don't poison the key on a transient failure — let a retry through.
 			h.idempotency.Delete(ctx, idempotencyKey)
 		}
-		c.JSON(500, gin.H{"error": err.Error()})
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -268,7 +279,7 @@ func (h *WorkflowHandler) DeleteWorkflow(c *gin.Context) {
 	err := h.service.DeleteWorkflow(workflowID)
 
 	if err != nil {
-		c.JSON(404, gin.H{"error": err.Error()})
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 

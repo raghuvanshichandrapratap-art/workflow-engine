@@ -119,6 +119,23 @@ func TestExecuteAction_Webhook_FullURL(t *testing.T) {
 	assert.Equal(t, "POST", gotMethod)
 }
 
+func TestExecuteAction_Webhook_Non2xxFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	e := NewExecutionEngineWithClient(server.Client())
+
+	_, err := e.executeAction(models.Step{
+		Action: "webhook",
+		Params: map[string]string{"url": server.URL},
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "status 500")
+}
+
 // httptest.NewServer only speaks plain HTTP, so a bare (schemeless) URL — which
 // normalizeWebhookURL defaults to https:// — needs a TLS test server. A direct
 // server-side request's r.URL.Scheme is empty regardless of how the client

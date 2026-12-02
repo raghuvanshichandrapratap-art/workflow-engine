@@ -13,7 +13,13 @@ type ExecutionEngine struct {
 }
 
 func NewExecutionEngine() *ExecutionEngine {
-	return &ExecutionEngine{httpClient: http.DefaultClient}
+	return NewExecutionEngineWithClient(http.DefaultClient)
+}
+
+// NewExecutionEngineWithClient lets callers swap the HTTP client webhook
+// steps use — the eval passes one that never touches the network.
+func NewExecutionEngineWithClient(client *http.Client) *ExecutionEngine {
+	return &ExecutionEngine{httpClient: client}
 }
 
 func (e *ExecutionEngine) Execute(dsl *models.DSL, input map[string]interface{}) (*models.ExecutionResult, error) {
@@ -132,6 +138,9 @@ func (e *ExecutionEngine) executeAction(step models.Step) (string, error) {
 			return "", fmt.Errorf("webhook call failed: %w", err)
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			return "", fmt.Errorf("webhook call failed: %s returned status %d", url, resp.StatusCode)
+		}
 		return fmt.Sprintf("webhook called: %s — status %d", url, resp.StatusCode), nil
 	}
 

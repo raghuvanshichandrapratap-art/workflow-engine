@@ -34,7 +34,7 @@ func main() {
 	}
 
 	ai := services.NewAIService()
-	engine := services.NewExecutionEngine()
+	engine := services.NewExecutionEngineWithClient(eval.OfflineWebhookClient())
 
 	results := make([]eval.CaseResult, 0, len(cases))
 	for i, tc := range cases {
